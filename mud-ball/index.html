@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Big mud ball</title>
+<meta name="claude:search" content="A 3D animation of a lumpy, hand-sculpted ball of mud that drops into a big brown puddle, splashes droplets everywhere, sends out ripples and bounces until it settles. Drag to orbit the camera, change the ball's size and drop height, slow it down, turn on splash sounds and drop it again. A playful toy physics scene under a golden afternoon sky.">
+<link rel="preconnect" href="https://fonts.gstatic.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9d3a6,#17151d);--ink:light-dark(#2b1d10,#f3e6d0);--panel:light-dark(#fff6e4d9,#221d27d9);--acc:#ffcf1f;--mud:#5a3a1e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Fredoka,system-ui,sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0}
+canvas{display:block;touch-action:none}
+header{position:fixed;top:16px;left:16px;right:16px;pointer-events:none}
+h1{margin:0;font-size:clamp(32px,6vw,52px);line-height:1.05;font-weight:700}
+header p{margin:6px 0 0;max-width:34ch}
+.bar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(960px,calc(100% - 24px));display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:12px 14px;background:var(--panel);backdrop-filter:blur(10px);border-radius:18px}
+button{font:inherit;font-weight:700;min-height:44px;padding:0 18px;border-radius:12px;border:2px solid currentColor;background:transparent;color:var(--ink);cursor:pointer}
+#drop{background:var(--acc);color:#2b1d10;border-color:#2b1d10;font-size:18px}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible,input:focus-visible{outline:3px solid #ff7a1a;outline-offset:2px}
+label{display:flex;align-items:center;gap:8px;flex:1 1 150px}
+input[type=range]{flex:1;accent-color:#7a4a20;height:44px}
+#count{margin-left:auto;font-weight:700;white-space:nowrap}
+#load{position:fixed;inset:0;display:grid;place-items:center;font-size:20px;pointer-events:none}
+</style></head><body>
+<div id="load">Mixing the mud…</div>
+<div id="stage"></div>
+<header><h1>Big mud ball</h1><p>Drag to look around. Pinch or scroll to zoom.</p></header>
+<div class="bar">
+<button id="drop">Drop it again</button>
+<label>Size <input id="size" type="range" min="0.6" max="1.6" step="0.05" value="1.1"></label>
+<label>Height <input id="height" type="range" min="3" max="14" step="0.5" value="8"></label>
+<button id="slow" aria-pressed="false">Slow-mo</button>
+<button id="snd" aria-pressed="false">Sound</button>
+<span id="count">Splashes: 0</span>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>{
+const $=id=>document.getElementById(id);
+if(!window.THREE){$('load').textContent='The 3D library did not load. Try reloading.'}else{
+const T=THREE,stage=$('stage');
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const sm=(x,a,b)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)};
+const hash=(x,z)=>{const s=Math.sin(x*12.9898+z*78.233)*43758.5453;return s-Math.floor(s)};
+
+const renderer=new T.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+stage.appendChild(renderer.domElement);
+const scene=new T.Scene();
+const cam=new T.PerspectiveCamera(45,1,0.1,200);cam.position.set(10,6.5,12);
+const ctl=new T.OrbitControls(cam,renderer.domElement);
+ctl.target.set(0,1.2,0);ctl.enableDamping=true;ctl.maxPolarAngle=1.45;ctl.minDistance=5;ctl.maxDistance=35;ctl.enablePan=false;
+
+// soft sky reflection for wet surfaces
+const pm=new T.PMREMGenerator(renderer),env=new T.Scene(),eg=new T.SphereGeometry(10,32,16),ec=[];
+const top=new T.Color('#fff4dc'),hor=new T.Color('#e2b46e'),low=new T.Color('#3a2614');
+for(let i=0;i<eg.attributes.position.count;i++){const y=eg.attributes.position.getY(i)/10;const c=y>0?hor.clone().lerp(top,y):hor.clone().lerp(low,Math.min(1,-y*3));ec.push(c.r,c.g,c.b)}
+eg.setAttribute('color',new T.Float32BufferAttribute(ec,3));
+env.add(new T.Mesh(eg,new T.MeshBasicMaterial({vertexColors:true,side:T.BackSide})));
+scene.environment=pm.fromScene(env,0.04).texture;
+
+const hemi=new T.HemisphereLight(0xfff0d0,0x4a3220,0.55);scene.add(hemi);
+const sun=new T.DirectionalLight(0xfff0d8,1.4);sun.position.set(-8,14,6);sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-12,right:12,top:12,bottom:-12,near:1,far:40});
+sun.shadow.bias=-0.0005;sun.shadow.normalBias=0.02;scene.add(sun);
+
+// puddle shape and muddy ground
+const edge=a=>6+0.9*Math.sin(3*a+1)+0.5*Math.sin(5*a+2)+0.25*Math.sin(9*a+0.5);
+const groundH=(x,z)=>{const r=Math.hypot(x,z),e=edge(Math.atan2(z,x)),t=sm(r,e-1.4,e+0.3);return -0.35+0.42*t+t*(0.06*Math.sin(x*1.7)*Math.sin(z*1.3)+0.04*Math.sin(x*4.1+z*3.3))};
+const gg=new T.PlaneGeometry(60,60,280,280);gg.rotateX(-Math.PI/2);
+const gp=gg.attributes.position,gc=[],dry=new T.Color('#5e3f22'),wet=new T.Color('#2a1a0c'),tc=new T.Color();
+for(let i=0;i<gp.count;i++){const x=gp.getX(i),z=gp.getZ(i),r=Math.hypot(x,z),e=edge(Math.atan2(z,x));gp.setY(i,groundH(x,z));
+tc.copy(dry).lerp(wet,1-sm(r,e,e+2.8)).multiplyScalar(0.88+hash(x,z)*0.22);gc.push(tc.r,tc.g,tc.b)}
+gg.setAttribute('color',new T.Float32BufferAttribute(gc,3));gg.computeVertexNormals();
+const ground=new T.Mesh(gg,new T.MeshStandardMaterial({vertexColors:true,roughness:0.95,envMapIntensity:0.3}));ground.receiveShadow=true;scene.add(ground);
+
+// pebbles and clods around the rim
+{const pg=new T.DodecahedronGeometry(1,1),pmat=new T.MeshStandardMaterial({color:'#4a321c',roughness:0.9,envMapIntensity:0.3});
+for(let i=0;i<46;i++){const a=rnd()*6.283,r=edge(a)+0.5+rnd()*5,x=Math.cos(a)*r,z=Math.sin(a)*r,s=0.08+rnd()*0.3;
+const m=new T.Mesh(pg,pmat);m.position.set(x,groundH(x,z)+s*0.3,z);m.scale.set(s*(1+rnd()),s*0.7,s*(1+rnd()));m.rotation.y=rnd()*6;m.castShadow=m.receiveShadow=true;scene.add(m)}}
+
+// water surface
+const N=150,S=17,wg=new T.PlaneGeometry(S,S,N,N);wg.rotateX(-Math.PI/2);
+const wp=wg.attributes.position,WX=new Float32Array(wp.count),WZ=new Float32Array(wp.count),WIN=new Uint8Array(wp.count);
+for(let i=0;i<wp.count;i++){WX[i]=wp.getX(i);WZ[i]=wp.getZ(i);WIN[i]=Math.hypot(WX[i],WZ[i])<edge(Math.atan2(WZ[i],WX[i]))+0.6?1:0}
+const water=new T.Mesh(wg,new T.MeshStandardMaterial({color:'#3d2712',roughness:0.08,metalness:0.1,transparent:true,opacity:0.93,envMapIntensity:0.8}));
+water.receiveShadow=true;scene.add(water);
+const rip=[];
+function addRipple(x,z,a,spd,dec,k,hole){if(rip.length>45)rip.shift();rip.push({x,z,t:0,a,spd,dec,k,hole})}
+function updWater(dt){
+for(const r of rip)r.t+=dt;
+for(let j=rip.length-1;j>=0;j--)if(rip[j].a*Math.exp(-rip[j].dec*rip[j].t)<0.002)rip.splice(j,1);
+for(let i=0;i<wp.count;i++){if(!WIN[i])continue;let y=0;const x=WX[i],z=WZ[i];
+for(const r of rip){const d=Math.hypot(x-r.x,z-r.z),f=d-r.spd*r.t;
+if(r.hole&&r.t<0.6)y-=r.a*1.6*Math.exp(-d*d/1.6)*Math.exp(-7*r.t);
+if(f>0.6||f<-4)continue;y+=r.a*Math.exp(-r.dec*r.t)*Math.sin(r.k*f)*Math.exp(-f*f*0.5)/(1+d*0.3)}
+wp.setY(i,y)}
+wp.needsUpdate=true;wg.computeVertexNormals()}
+
+// the sculpted mud ball
+const bg=new T.SphereGeometry(1,160,120),bp=bg.attributes.position,bc=[],bumps=[];
+for(let i=0;i<46;i++){const u=rnd()*2-1,th=rnd()*6.283,q=Math.sqrt(1-u*u);bumps.push({x:q*Math.cos(th),y:u,z:q*Math.sin(th),h:(rnd()-0.4)*0.16,w:0.01+rnd()*0.05})}
+const dark=new T.Color('#24150a'),light=new T.Color('#6a4728');
+for(let i=0;i<bp.count;i++){const x=bp.getX(i),y=bp.getY(i),z=bp.getZ(i);let d=0;
+for(const b of bumps)d+=b.h*Math.exp(-(1-(x*b.x+y*b.y+z*b.z))/b.w);
+d+=0.035*Math.sin(5*x+1.3)*Math.sin(4.3*y+0.4)*Math.sin(5.1*z+2)+0.006*Math.sin(23*x+17*y)*Math.sin(19*z-11*y);
+const s=1+d;bp.setXYZ(i,x*s,y*s,z*s);
+tc.copy(dark).lerp(light,Math.min(1,Math.max(0,0.35+d*3+(hash(x*3,z*3+y)-0.5)*0.25)));bc.push(tc.r,tc.g,tc.b)}
+bg.setAttribute('color',new T.Float32BufferAttribute(bc,3));bg.computeVertexNormals();
+const ballMesh=new T.Mesh(bg,new T.MeshStandardMaterial({vertexColors:true,roughness:0.42,envMapIntensity:0.7}));
+ballMesh.castShadow=true;const ball=new T.Group();ball.add(ballMesh);scene.add(ball);
+
+// flying droplets
+const MAXD=420,dropMesh=new T.InstancedMesh(new T.SphereGeometry(1,8,6),new T.MeshStandardMaterial({roughness:0.2,envMapIntensity:0.8}),MAXD);
+dropMesh.castShadow=true;scene.add(dropMesh);
+const drops=[],dA=new T.Color('#3f2712'),dB=new T.Color('#8b6a45');
+for(let i=0;i<MAXD;i++){drops.push({on:false,x:0,y:0,z:0,vx:0,vy:0,vz:0,s:0});dropMesh.setColorAt(i,tc.copy(dA).lerp(dB,rnd()))}
+let dropNext=0;
+function spawnDrop(x,y,z,vx,vy,vz,s){const d=drops[dropNext];dropNext=(dropNext+1)%MAXD;Object.assign(d,{on:true,x,y,z,vx,vy,vz,s})}
+
+// mud splats left on the ground
+const MAXS=320,splatG=new T.CircleGeometry(1,9);splatG.rotateX(-Math.PI/2);
+const splats=new T.InstancedMesh(splatG,new T.MeshStandardMaterial({color:'#3a2410',roughness:0.5,polygonOffset:true,polygonOffsetFactor:-2}),MAXS);
+splats.receiveShadow=true;splats.count=0;scene.add(splats);let splatNext=0;
+const M=new T.Matrix4(),Q=new T.Quaternion(),V=new T.Vector3(),SC=new T.Vector3(),UP=new T.Vector3(0,1,0);
+function addSplat(x,z,s){Q.setFromAxisAngle(UP,rnd()*6.28);M.compose(V.set(x,groundH(x,z)+0.01,z),Q,SC.set(s*(1+rnd()*0.6),1,s));
+splats.setMatrixAt(splatNext,M);splatNext=(splatNext+1)%MAXS;splats.count=Math.max(splats.count,splatNext);splats.instanceMatrix.needsUpdate=true}
+
+// sound: a filtered noise burst, only after the viewer turns it on
+let ac=null,noise=null,soundOn=false;
+function playSplash(v){if(!soundOn||!ac)return;const g=ac.createGain(),f=ac.createBiquadFilter(),src=ac.createBufferSource(),t=ac.currentTime,a=Math.min(1,v/16);
+src.buffer=noise;f.type='lowpass';f.frequency.setValueAtTime(2400*a+500,t);f.frequency.exponentialRampToValueAtTime(260,t+0.5);
+g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.6*a+0.02,t+0.01);g.gain.exponentialRampToValueAtTime(0.0001,t+0.7);
+src.connect(f).connect(g).connect(ac.destination);src.start(t);src.stop(t+0.8)}
+
+// physics
+const G=20,BED=-0.35,st={x:0,y:9,z:0,vx:0,vy:0,vz:0,R:1.1,s:0,sv:0,wet:false,rest:0};
+let count=0,slow=false;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function drop(){st.R=+$('size').value;st.y=+$('height').value+st.R;st.x=(rnd()-0.5)*1.6;st.z=(rnd()-0.5)*1.6;
+st.vx=(rnd()-0.5)*0.8;st.vz=(rnd()-0.5)*0.8;st.vy=0;st.s=st.sv=0;st.wet=false;st.rest=0;ball.scale.setScalar(st.R)}
+function settle(){st.R=+$('size').value;st.y=BED+st.R;st.vy=0;ball.scale.setScalar(st.R)}
+function splash(v){const R=st.R,n=Math.min(200,Math.round(v*7*R));count++;$('count').textContent='Splashes: '+count;
+for(let i=0;i<n;i++){const a=rnd()*6.283,rr=R*(0.7+rnd()*0.45),crown=rnd()<0.35,out=(crown?0.6+rnd():1.2+rnd()*4.5)*v/12;
+spawnDrop(st.x+Math.cos(a)*rr,0.05,st.z+Math.sin(a)*rr,Math.cos(a)*out,(crown?5+rnd()*6:2+rnd()*5)*v/12,Math.sin(a)*out,(0.03+rnd()*0.09)*(0.6+R*0.5))}
+addRipple(st.x,st.z,0.24*Math.min(v/15,1.4)*R,3.2,0.9,4,true);playSplash(v)}
+function step(dt){
+st.vy-=G*dt;st.y+=st.vy*dt;st.x+=st.vx*dt;st.z+=st.vz*dt;
+const R=st.R,bottom=st.y-R;
+if(!st.wet&&bottom<0&&st.vy<0){st.wet=true;splash(-st.vy)}
+if(st.wet&&bottom>0.05)st.wet=false;
+if(st.wet){const k=Math.exp(-1.5*dt);st.vx*=k;st.vz*=k}
+if(st.y-R<BED){st.y=BED+R;const v=-st.vy;
+if(v>2.5){st.vy=v*0.55;st.sv-=v*0.2;st.vx+=(rnd()-0.5)*v*0.08;st.vz+=(rnd()-0.5)*v*0.08}else st.vy=0}
+const r=Math.hypot(st.x,st.z),e=edge(Math.atan2(st.z,st.x))-R-0.4;
+if(r>e){st.x*=e/r;st.z*=e/r;st.vx*=-0.5;st.vz*=-0.5}
+st.sv+=(-180*st.s-8*st.sv)*dt;st.s=Math.min(0.35,Math.max(-0.45,st.s+st.sv*dt));
+const hv=Math.hypot(st.vx,st.vz);if(hv>0.01)ball.rotateOnWorldAxis(V.set(st.vz/hv,0,-st.vx/hv),hv/R*dt);
+if(Math.abs(st.vy)<0.6&&st.y-R<=BED+0.02){st.rest+=dt;if(st.rest>3.5&&!reduce)drop()}else st.rest=0;
+for(const d of drops){if(!d.on)continue;d.vy-=G*dt;d.x+=d.vx*dt;d.y+=d.vy*dt;d.z+=d.vz*dt;
+const rr=Math.hypot(d.x,d.z),inP=rr<edge(Math.atan2(d.z,d.x))-0.2;
+if(d.vy<0&&d.y<(inP?0:groundH(d.x,d.z))){d.on=false;
+if(inP){if(rnd()<0.3)addRipple(d.x,d.z,0.02+d.s*0.1,2.4,2.6,9)}else addSplat(d.x,d.z,d.s*(2+rnd()*2))}}
+}
+function draw(){
+ball.position.set(st.x,st.y,st.z);ballMesh.scale.set(1-st.s*0.5,1+st.s,1-st.s*0.5);
+for(let i=0;i<MAXD;i++){const d=drops[i];
+if(!d.on){M.makeScale(0,0,0)}else{const sp=Math.hypot(d.vx,d.vy,d.vz);Q.setFromUnitVectors(UP,V.set(d.vx,d.vy,d.vz).normalize());
+M.compose(V.set(d.x,d.y,d.z),Q,SC.set(d.s,d.s*(1+sp*0.06),d.s))}
+dropMesh.setMatrixAt(i,M)}
+dropMesh.instanceMatrix.needsUpdate=true;if(dropMesh.instanceColor)dropMesh.instanceColor.needsUpdate=true}
+
+// theme follows the page
+function applyTheme(){const c=new T.Color(getComputedStyle(document.body).backgroundColor),night=c.r+c.g+c.b<1;
+scene.background=c;scene.fog=new T.Fog(c,28,70);sun.intensity=night?0.6:1.05;sun.color.set(night?'#b9c3ff':'#fff0d8');hemi.intensity=night?0.2:0.4}
+applyTheme();
+const themeObs=new MutationObserver(applyTheme);themeObs.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme);
+
+const sizeObs=new ResizeObserver(()=>{const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h);cam.aspect=w/h;
+cam.position.setLength(w<h?18:15.5);cam.updateProjectionMatrix()});sizeObs.observe(stage);
+
+$('drop').addEventListener('click',drop);
+$('size').addEventListener('input',()=>{if(Math.abs(st.vy)<0.6&&st.y-st.R<=BED+0.02)settle();else{st.R=+$('size').value;ball.scale.setScalar(st.R)}});
+$('slow').addEventListener('click',e=>{slow=!slow;e.currentTarget.setAttribute('aria-pressed',slow)});
+$('snd').addEventListener('click',e=>{soundOn=!soundOn;e.currentTarget.setAttribute('aria-pressed',soundOn);
+if(soundOn&&!ac){try{ac=new AudioContext();noise=ac.createBuffer(1,ac.sampleRate,ac.sampleRate);const ch=noise.getChannelData(0);for(let i=0;i<ch.length;i++)ch[i]=Math.random()*2-1}catch(err){soundOn=false;e.currentTarget.setAttribute('aria-pressed',false)}}
+if(ac&&ac.state==='suspended')ac.resume().catch(()=>{})});
+
+if(reduce)settle();else drop();
+let last=performance.now();
+function loop(now){const dt=Math.min(0.05,(now-last)/1000)*(slow?0.25:1);last=now;
+const n=4;for(let i=0;i<n;i++)step(dt/n);updWater(dt);draw();ctl.update();renderer.render(scene,cam);requestAnimationFrame(loop)}
+requestAnimationFrame(t=>{last=t;loop(t);$('load').remove()});
+}}</script>
+</body></html>
