@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hidden Math — motion studies</title>
+<meta name="claude:search" content="A full-screen gallery of eight animated generative-art scenes, each driven by a lesser-known math algorithm: strange attractors, slime-mould agents, cellular automata, Chladni sand figures, Recamán arcs, Kuramoto oscillators, Ford circles and the Thomas attractor. Switch scenes with the buttons or arrow keys, pause, reseed or take an automatic tour. Dark, glowing motion graphics with the formula and a short explanation beside each.">
 <style>
   :root { --ink:#e9e6df; --dim:#9a968d; --bg:#07080c; --line:rgba(233,230,223,.14); }
   * { box-sizing:border-box; }
@@ -453,6 +454,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 resize();
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) togglePause();
 requestAnimationFrame(loop);
 </script>
 </body>
