@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rootlight</title>
+<meta name="claude:search" content="Rootlight is a small puzzle-action game built on Gray-Scott reaction-diffusion. A glowing coral pattern grows by itself, but only on soil you paint with the mouse or finger, and painted soil fades unless the coral roots in it, so you lay soil just ahead of the growing edge to reach every beacon before time runs out. Dark earthy board with teal-white coral, amber soil and pulsing beacons across six levels.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root { color-scheme: dark; --bg:#0b0a08; --ink:#f1ece2; --dim:#a39c8e; --soil:#d99a3e; --coral:#7fe7d4; --line:rgba(241,236,226,.14); }
+  * { box-sizing:border-box; min-width:0; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); overflow:hidden;
+    font:16px/1.5 Inter, ui-sans-serif, system-ui, sans-serif; }
+  #wrap { display:grid; grid-template-rows:auto minmax(0,1fr); height:100vh; height:100dvh; }
+  header { display:flex; align-items:center; gap:18px; flex-wrap:wrap; padding:10px 16px; border-bottom:1px solid var(--line); }
+  header b { font:600 22px/1 Fraunces, Georgia, serif; letter-spacing:.01em; color:var(--coral); }
+  .stat { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--dim); }
+  .stat strong { color:var(--ink); font-weight:600; font-variant-numeric:tabular-nums; }
+  .meter { width:120px; height:10px; border-radius:6px; background:rgba(255,255,255,.08); overflow:hidden; }
+  .meter i { display:block; height:100%; background:var(--soil); width:100%; transition:width .15s; }
+  .meter.time i { background:var(--coral); }
+  .spacer { flex:1; }
+  button { font:inherit; font-size:14px; color:var(--ink); background:rgba(255,255,255,.07); border:1px solid var(--line);
+    padding:8px 14px; border-radius:10px; cursor:pointer; min-height:40px; }
+  button:hover { background:rgba(255,255,255,.14); }
+  button.on { background:var(--coral); color:#06231e; border-color:var(--coral); }
+  button.go { background:var(--soil); color:#231503; border-color:var(--soil); font-weight:600; }
+  button:disabled { opacity:.35; cursor:default; }
+  button:focus-visible { outline:2px solid var(--coral); outline-offset:2px; }
+  #stage { position:relative; overflow:hidden; }
+  canvas { position:absolute; inset:0; width:100%; height:100%; touch-action:none; cursor:crosshair; display:block; }
+  .overlay { position:absolute; inset:0; display:grid; place-items:center; background:rgba(11,10,8,.72); padding:16px; }
+  .overlay[hidden] { display:none; }
+  .card { max-width:520px; width:100%; background:#15130f; border:1px solid var(--line); border-radius:18px; padding:26px; }
+  .card h1 { font:600 40px/1.05 Fraunces, Georgia, serif; margin:0 0 6px; color:var(--coral); }
+  .card h2 { font:600 30px/1.1 Fraunces, Georgia, serif; margin:0 0 10px; }
+  .card p { margin:0 0 12px; color:#d8d2c5; }
+  .card ol { margin:0 0 16px; padding-left:20px; color:#d8d2c5; }
+  .card li { margin:4px 0; }
+  .card li b { color:var(--ink); }
+  .levels { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:8px; margin:14px 0 4px; }
+  .levels button { text-align:left; padding:10px 12px; }
+  .levels button span { display:block; font-size:12px; color:var(--dim); }
+  .levels button.go span { color:#4a2f08; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; }
+  .stars { font-size:30px; letter-spacing:4px; color:var(--soil); margin:4px 0 10px; }
+  .toast { position:absolute; left:50%; top:16px; transform:translateX(-50%); background:rgba(21,19,15,.9); border:1px solid var(--line);
+    padding:8px 14px; border-radius:10px; font-size:14px; pointer-events:none; opacity:0; transition:opacity .3s; white-space:nowrap; }
+  .toast.show { opacity:1; }
+  @media (max-width:640px) { header { gap:10px; padding:8px 10px; } .meter { width:70px; } .card { padding:18px; } .card h1 { font-size:32px; } .levels { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  @media (prefers-reduced-motion: reduce) { .meter i, .toast { transition:none; } }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <header>
+    <b>Rootlight</b>
+    <div class="stat">Level <strong id="lvl">1</strong></div>
+    <div class="stat">Soil <div class="meter"><i id="inkBar"></i></div></div>
+    <div class="stat">Time <div class="meter time"><i id="timeBar"></i></div><strong id="timeTxt">0</strong></div>
+    <div class="stat">Beacons <strong id="beac">0 / 0</strong></div>
+    <div class="spacer"></div>
+    <button id="ff" title="Fast-forward (F). The clock runs on growth time, so this costs nothing.">Fast ×3</button>
+    <button id="restart" title="Restart level (R)">Restart</button>
+    <button id="menu">Levels</button>
+  </header>
+  <main id="stage">
+    <canvas id="c" aria-label="Game board: paint soil to guide the growing coral"></canvas>
+    <div class="toast" id="toast"></div>
+
+    <div class="overlay" id="intro">
+      <div class="card">
+        <h1>Rootlight</h1>
+        <p>A living coral grows by itself, following the Gray–Scott reaction–diffusion equations. It can only grow on fertile soil, and you are the one who lays the soil.</p>
+        <ol>
+          <li><b>Drag</b> to paint soil in front of the coral.</li>
+          <li>Soil <b>fades after a few seconds</b> unless the coral has rooted in it, so paint just ahead of the growing edge.</li>
+          <li>Reach every <b>beacon</b> before time runs out. Each one lit gives back soil and bursts fertile ground around it.</li>
+          <li>Coral can’t cross <b>rock</b>. Soil is limited, so don’t waste it.</li>
+        </ol>
+        <div class="levels" id="levelList"></div>
+      </div>
+    </div>
+
+    <div class="overlay" id="end" hidden>
+      <div class="card">
+        <h2 id="endTitle"></h2>
+        <div class="stars" id="endStars"></div>
+        <p id="endText"></p>
+        <div class="row">
+          <button class="go" id="endNext">Next level</button>
+          <button id="endRetry">Try again</button>
+          <button id="endMenu">Levels</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+{
+"use strict";
+const $ = id => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d'), stage = $('stage');
+
+/* ------------------------------------------------------------ the world */
+const GW = 200, GH = 125, N = GW * GH;
+const F = 0.0545, K_CORAL = 0.062, K_BARREN = 0.085;   // Pearson's "coral" regime vs. a barren one
+const DU = 0.2, DV = 0.1, STEPS = 14;                    // steps of the PDE per frame
+const FADE = 1 / 7;                                       // unrooted soil lasts about 7 seconds of growth time
+const BRUSH = 5.5, INK_MAX = 1000, REFUND = 380, INK_COST = 0.3;
+const SIM_SEC = STEPS * 60;                               // PDE steps that count as one second
+
+let U, V, U2, V2, soil, rock, rooted, texture;
+
+/* ------------------------------------------------------------ the levels (positions are fractions of the board) */
+const LEVELS = [
+  { name: 'First root', time: 50, ink: 0.8, seed: [0.1, 0.5], beacons: [[0.86, 0.5]], rocks: [] },
+  { name: 'The fork', time: 60, ink: 0.75, seed: [0.1, 0.5], beacons: [[0.84, 0.18], [0.84, 0.82]], rocks: [['c', 0.6, 0.5, 0.08]] },
+  { name: 'Over the wall', time: 70, ink: 0.85, seed: [0.12, 0.75], beacons: [[0.86, 0.75]],
+    rocks: [['r', 0.47, 0.22, 0.05, 0.78]] },
+  { name: 'Switchback', time: 85, ink: 0.9, seed: [0.08, 0.15], beacons: [[0.5, 0.5], [0.92, 0.85]],
+    rocks: [['r', 0.28, 0, 0.04, 0.7], ['r', 0.66, 0.3, 0.04, 0.7]] },
+  { name: 'Constellation', time: 90, ink: 0.8, seed: [0.5, 0.5], beacons: [[0.18, 0.2], [0.82, 0.2], [0.18, 0.8], [0.82, 0.8], [0.5, 0.12]],
+    rocks: [['c', 0.32, 0.5, 0.06], ['c', 0.68, 0.5, 0.06]] },
+  { name: 'The ring', time: 100, ink: 0.85, seed: [0.5, 0.5], beacons: [[0.08, 0.12], [0.92, 0.12], [0.08, 0.88], [0.92, 0.88]],
+    rocks: [['ring', 0.5, 0.5, 0.26, 0.032, [0.25, 0.75]]] },
+];
+
+let L = 0, level, ink, simSteps, timeLimit, beacons, state = 'menu', fast = false, frame = 0;
+let best = {};
+try { best = JSON.parse(localStorage.getItem('rootlight-best') || '{}'); } catch (e) {}
+const saveBest = () => { try { localStorage.setItem('rootlight-best', JSON.stringify(best)); } catch (e) {} };
+
+const idx = (x, y) => y * GW + x;
+function disc(cx, cy, r, fn) {
+  for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(GH - 1, Math.ceil(cy + r)); y++)
+    for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(GW - 1, Math.ceil(cx + r)); x++) {
+      const d2 = (x - cx) ** 2 + (y - cy) ** 2; if (d2 <= r * r) fn(idx(x, y), Math.sqrt(d2) / r);
+    }
+}
+
+function loadLevel(n) {
+  L = n; level = LEVELS[n];
+  U = new Float32Array(N).fill(1); V = new Float32Array(N); U2 = new Float32Array(N); V2 = new Float32Array(N);
+  soil = new Float32Array(N); rock = new Uint8Array(N); rooted = new Uint8Array(N); texture = new Float32Array(N);
+  for (let i = 0; i < N; i++) texture[i] = Math.random();
+  for (const r of level.rocks) {
+    for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
+      const fx = x / GW, fy = y / GH, ax = (x - r[1] * GW), ay = (y - r[2] * GH);
+      let hit = false;
+      if (r[0] === 'r') hit = fx >= r[1] && fx <= r[1] + r[3] && fy >= r[2] && fy <= r[2] + r[4];
+      if (r[0] === 'c') hit = Math.hypot(ax, ay) <= r[3] * GW;
+      if (r[0] === 'ring') {
+        const d = Math.hypot(ax, ay) / GH, ang = (Math.atan2(ay, ax) / (Math.PI * 2) + 1) % 1;
+        hit = Math.abs(d - r[3]) < r[4] && !r[5].some(g => Math.abs(((ang - g + 1.5) % 1) - 0.5) < 0.035);
+      }
+      if (hit) rock[idx(x, y)] = 1;
+    }
+  }
+  const sx = level.seed[0] * GW, sy = level.seed[1] * GH;
+  disc(sx, sy, 9, i => { soil[i] = 1; rooted[i] = 1; });
+  disc(sx, sy, 3.5, i => { U[i] = 0.5; V[i] = 0.25 + Math.random() * 0.05; });
+  beacons = level.beacons.map(([x, y]) => ({ x: x * GW, y: y * GH, lit: false, glow: 0 }));
+  ink = INK_MAX * level.ink; simSteps = 0; timeLimit = level.time;
+  for (let i = 0; i < N; i++) if (rock[i]) soil[i] = 0;
+  $('lvl').textContent = (n + 1) + ' · ' + level.name;
+  state = 'play'; $('intro').hidden = true; $('end').hidden = true;
+  updateHud();
+}
+
+/* ------------------------------------------------------------ simulation */
+function step() {
+  for (let y = 0; y < GH; y++) {
+    const yu = (y === 0 ? 0 : y - 1) * GW, y0 = y * GW, yd = (y === GH - 1 ? GH - 1 : y + 1) * GW;
+    for (let x = 0; x < GW; x++) {
+      const i = y0 + x;
+      if (rock[i]) { U2[i] = 1; V2[i] = 0; continue; }
+      const xl = y0 + (x === 0 ? 0 : x - 1), xr = y0 + (x === GW - 1 ? GW - 1 : x + 1);
+      const u = U[i], v = V[i], uvv = u * v * v, k = K_BARREN + (K_CORAL - K_BARREN) * soil[i];
+      U2[i] = u + DU * (U[yu + x] + U[yd + x] + U[xl] + U[xr] - 4 * u) - uvv + F * (1 - u);
+      V2[i] = v + DV * (V[yu + x] + V[yd + x] + V[xl] + V[xr] - 4 * v) + uvv - (F + k) * v;
+    }
+  }
+  let t = U; U = U2; U2 = t; t = V; V = V2; V2 = t;
+}
+
+// coral roots the soil it touches (and a few cells around), so it never fades there
+function rootAndFade(dt) {
+  for (let i = 0; i < N; i++) if (V[i] > 0.1 && soil[i] > 0.3) rooted[i] = 1;   // only painted soil can take root
+  for (let pass = 0; pass < 2; pass++) {
+    for (let y = 1; y < GH - 1; y++) for (let x = 1; x < GW - 1; x++) {
+      const i = idx(x, y);
+      if (!rooted[i] && soil[i] > 0.5 && (rooted[i - 1] === 1 || rooted[i + 1] === 1 || rooted[i - GW] === 1 || rooted[i + GW] === 1)) rooted[i] = 2;
+    }
+    for (let i = 0; i < N; i++) if (rooted[i] === 2) rooted[i] = 1;
+  }
+  for (let i = 0; i < N; i++) {
+    if (rooted[i]) { if (!rock[i]) soil[i] = 1; }
+    else if (soil[i] > 0) soil[i] = Math.max(0, soil[i] - FADE * dt);
+  }
+}
+
+function checkBeacons() {
+  for (const b of beacons) {
+    if (b.lit) continue;
+    let n = 0; disc(b.x, b.y, 4, i => { if (V[i] > 0.15) n++; });
+    if (n >= 3) {
+      b.lit = true; ink = Math.min(INK_MAX, ink + REFUND);
+      disc(b.x, b.y, 13, i => { if (!rock[i]) { soil[i] = 1; rooted[i] = 1; } });
+      toast(`Beacon lit! +${REFUND / 10 | 0}% soil`);
+    }
+  }
+  if (beacons.every(b => b.lit)) finish(true);
+}
+
+/* ------------------------------------------------------------ painting */
+let painting = false, lastG = null;
+function toGrid(e) {
+  const r = cv.getBoundingClientRect(), s = view.s;
+  return [((e.clientX - r.left) * DPR - view.x) / s, ((e.clientY - r.top) * DPR - view.y) / s];
+}
+function paintAt(gx, gy) {
+  if (ink <= 0) { if (!paintAt.warned) { toast('Out of soil. Light a beacon to get more.'); paintAt.warned = true; } return; }
+  disc(gx, gy, BRUSH, (i, d) => {
+    if (rock[i] || rooted[i]) return;
+    const target = 1 - d * d * 0.35, add = Math.max(0, target - soil[i]);
+    if (add > 0 && ink > 0) { soil[i] += add; ink -= add * INK_COST; }
+  });
+  ink = Math.max(0, ink);
+}
+function paintLine(a, b) {
+  const d = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(d / 1.2));
+  for (let k = 1; k <= n; k++) paintAt(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n);
+}
+cv.addEventListener('pointerdown', e => {
+  if (state !== 'play') return; cv.setPointerCapture(e.pointerId); painting = true; paintAt.warned = false;
+  lastG = toGrid(e); paintAt(...lastG);
+});
+cv.addEventListener('pointermove', e => {
+  hover = toGrid(e);
+  if (!painting || state !== 'play') return; const g = toGrid(e); paintLine(lastG, g); lastG = g;
+});
+const stop = () => { painting = false; };
+cv.addEventListener('pointerup', stop); cv.addEventListener('pointercancel', stop);
+cv.addEventListener('pointerleave', () => { hover = null; });
+let hover = null;
+
+/* ------------------------------------------------------------ drawing */
+let DPR = 1, W = 1, H = 1, view = { x: 0, y: 0, s: 1 };
+const buf = document.createElement('canvas'); buf.width = GW; buf.height = GH;
+const bctx = buf.getContext('2d'), img = bctx.createImageData(GW, GH), px = new Uint32Array(img.data.buffer);
+const pack = (r, g, b) => (255 << 24) | ((b & 255) << 16) | ((g & 255) << 8) | (r & 255);
+
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = cv.width = Math.round(stage.clientWidth * DPR); H = cv.height = Math.round(stage.clientHeight * DPR);
+  const s = Math.min(W / GW, H / GH) * 0.97;
+  view = { s, x: (W - GW * s) / 2, y: (H - GH * s) / 2 };
+}
+new ResizeObserver(resize).observe(stage);
+
+function draw(t) {
+  for (let i = 0; i < N; i++) {
+    const tex = texture[i];
+    if (rock[i]) { const g = 46 + tex * 16; px[i] = pack(g, g + 2, g + 8); continue; }
+    let r = 14 + tex * 6, g = 12 + tex * 5, b = 10 + tex * 4;
+    const s = soil[i];
+    if (s > 0) { const fresh = rooted[i] ? 0.55 : 1; r += s * 120 * fresh; g += s * 70 * fresh; b += s * 22 * fresh; }
+    const v = Math.min(1, V[i] * 2.7);
+    if (v > 0.02) {                                   // deep teal → mint → white as v rises
+      const a = Math.min(1, v * 1.6), cr = 20 + v * v * 235, cg = 110 + v * 145, cb = 105 + v * 150;
+      r += (cr - r) * a; g += (cg - g) * a; b += (cb - b) * a;
+    }
+    px[i] = pack(Math.min(255, r), Math.min(255, g), Math.min(255, b));
+  }
+  bctx.putImageData(img, 0, 0);
+  ctx.fillStyle = '#0b0a08'; ctx.fillRect(0, 0, W, H);
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(buf, view.x, view.y, GW * view.s, GH * view.s);
+  ctx.strokeStyle = 'rgba(241,236,226,.12)'; ctx.lineWidth = DPR; ctx.strokeRect(view.x, view.y, GW * view.s, GH * view.s);
+
+  const S = view.s, X = x => view.x + x * S, Y = y => view.y + y * S;
+  for (const b of beacons) {
+    const pulse = 0.5 + 0.5 * Math.sin(t * 3 + b.x);
+    b.glow += ((b.lit ? 1 : 0) - b.glow) * 0.05;
+    const R = 4.5 * S;
+    const grd = ctx.createRadialGradient(X(b.x), Y(b.y), 0, X(b.x), Y(b.y), R * (2.2 + b.glow * 2));
+    grd.addColorStop(0, b.lit ? 'rgba(200,255,245,.75)' : `rgba(242,180,80,${0.35 + pulse * 0.25})`);
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = grd; ctx.beginPath(); ctx.arc(X(b.x), Y(b.y), R * (2.2 + b.glow * 2), 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 2.5 * DPR; ctx.strokeStyle = b.lit ? '#d8fff6' : '#f2b450';
+    ctx.beginPath(); ctx.arc(X(b.x), Y(b.y), R * (b.lit ? 1 : 0.85 + pulse * 0.15), 0, Math.PI * 2); ctx.stroke();
+    if (b.lit) { ctx.fillStyle = '#d8fff6'; ctx.beginPath(); ctx.arc(X(b.x), Y(b.y), R * 0.4, 0, Math.PI * 2); ctx.fill(); }
+  }
+  if (hover && state === 'play') {
+    ctx.strokeStyle = ink > 0 ? 'rgba(242,180,80,.8)' : 'rgba(255,90,70,.8)'; ctx.lineWidth = 1.5 * DPR;
+    ctx.beginPath(); ctx.arc(X(hover[0]), Y(hover[1]), BRUSH * S, 0, Math.PI * 2); ctx.stroke();
+  }
+}
+
+/* ------------------------------------------------------------ HUD + flow */
+function updateHud() {
+  const left = Math.max(0, timeLimit - simSteps / SIM_SEC);
+  $('inkBar').style.width = (ink / INK_MAX * 100) + '%';
+  $('timeBar').style.width = (left / timeLimit * 100) + '%';
+  $('timeTxt').textContent = Math.ceil(left) + 's';
+  $('beac').textContent = `${beacons.filter(b => b.lit).length} / ${beacons.length}`;
+}
+let toastT;
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200); }
+
+function finish(won) {
+  if (state !== 'play') return;
+  state = 'end'; painting = false;
+  const left = Math.max(0, timeLimit - simSteps / SIM_SEC), inkPct = Math.round(ink / INK_MAX * 100);
+  const stars = won ? 1 + (left / timeLimit > 0.35 ? 1 : 0) + (inkPct >= 30 ? 1 : 0) : 0;
+  if (won) { best[L] = Math.max(best[L] || 0, stars); saveBest(); }
+  $('endTitle').textContent = won ? (L === LEVELS.length - 1 ? 'Every level grown!' : 'The coral reached the light') : 'The coral ran out of time';
+  $('endStars').textContent = won ? '★'.repeat(stars) + '☆'.repeat(3 - stars) : '';
+  $('endText').textContent = won
+    ? `${Math.ceil(left)} s left and ${inkPct}% soil saved. Stars: one for finishing, one for keeping over a third of the time, one for keeping 30% of your soil.`
+    : `${beacons.filter(b => b.lit).length} of ${beacons.length} beacons lit. Try painting thinner paths, just ahead of the growing edge, so the soil doesn’t fade before the coral arrives.`;
+  $('endNext').hidden = !won || L === LEVELS.length - 1;
+  $('end').hidden = false;
+  renderLevels();
+}
+
+function renderLevels() {
+  const box = $('levelList'); box.innerHTML = '';
+  LEVELS.forEach((lv, i) => {
+    const b = document.createElement('button'), unlocked = i === 0 || best[i - 1];
+    b.disabled = !unlocked; b.className = i === 0 && !best[0] ? 'go' : '';
+    const s = best[i] ? '★'.repeat(best[i]) + '☆'.repeat(3 - best[i]) : unlocked ? 'Play' : 'Locked';
+    b.innerHTML = `${i + 1}. <span></span>`; b.firstChild.textContent = `${i + 1}. ${lv.name}`;
+    b.querySelector('span').textContent = s; b.onclick = () => loadLevel(i); box.appendChild(b);
+  });
+}
+function showMenu() { state = 'menu'; renderLevels(); $('end').hidden = true; $('intro').hidden = false; }
+
+$('restart').onclick = () => loadLevel(L);
+$('menu').onclick = showMenu;
+$('endRetry').onclick = () => loadLevel(L);
+$('endNext').onclick = () => loadLevel(L + 1);
+$('endMenu').onclick = showMenu;
+const ffBtn = $('ff');
+ffBtn.onclick = () => { fast = !fast; ffBtn.classList.toggle('on', fast); };
+addEventListener('keydown', e => {
+  if (e.key === 'r' || e.key === 'R') { if (level) loadLevel(L); }
+  else if (e.key === 'f' || e.key === 'F') ffBtn.click();
+  else if (e.key === 'Escape') showMenu();
+});
+
+/* ------------------------------------------------------------ main loop */
+let lastT = performance.now();
+function loop(now) {
+  const dtReal = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+  if (state === 'play') {
+    const reps = fast ? 3 : 1;
+    for (let r = 0; r < reps; r++) {
+      for (let s = 0; s < STEPS; s++) step();
+      simSteps += STEPS; rootAndFade(1 / 60);
+    }
+    if (++frame % 6 === 0) { checkBeacons(); updateHud(); }
+    if (simSteps / SIM_SEC >= timeLimit) { updateHud(); finish(false); }
+  }
+  if (level) draw(now / 1000);
+  requestAnimationFrame(loop);
+}
+
+// read-only peek for automated tests
+window.rootlight = { info: () => { let fx = 0; for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) if (V[idx(x, y)] > 0.1 && x > fx) fx = x;
+  return { state, ink: Math.round(ink), t: +(simSteps / SIM_SEC).toFixed(1), lit: beacons.filter(b => b.lit).length, front: fx, view, DPR }; } };
+resize();
+loadLevel(0); state = 'menu';
+showMenu();
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
