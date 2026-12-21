@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Night Chorus</title>
+<meta name="claude:search" content="Night Chorus is a rhythm and chain-reaction game about fireflies. Click to send pulses of light that push nearby fireflies into flashing, set off cascades that ripple across a night meadow, lure the swarm with the mouse and burn away strange-attractor moths that scramble the rhythm, until most of the fireflies flash together before dawn. Built on pulse-coupled oscillators (Mirollo–Strogatz), the Kuramoto order parameter and the Thomas attractor, with generated music that turns into chords as the swarm synchronises.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root { color-scheme: dark; --bg:#070816; --ink:#f3f0e4; --dim:#9c9bb3; --glow:#e9ff8f; --moth:#ff5fd2; --line:rgba(243,240,228,.14); }
+  * { box-sizing:border-box; min-width:0; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink); overflow:hidden;
+    font:16px/1.5 Inter, ui-sans-serif, system-ui, sans-serif; }
+  #wrap { display:grid; grid-template-rows:auto minmax(0,1fr); height:100vh; height:100dvh; }
+  header { display:flex; align-items:center; gap:16px; flex-wrap:wrap; padding:8px 14px; border-bottom:1px solid var(--line); background:#0a0b1d; }
+  header b { font:600 22px/1 Fraunces, Georgia, serif; color:var(--glow); }
+  .stat { display:flex; align-items:center; gap:7px; font-size:14px; color:var(--dim); }
+  .stat strong { color:var(--ink); font-weight:600; font-variant-numeric:tabular-nums; }
+  .meter { position:relative; width:110px; height:10px; border-radius:6px; background:rgba(255,255,255,.08); overflow:hidden; }
+  .meter i { position:absolute; inset:0 auto 0 0; background:var(--glow); width:0; }
+  .meter.dawn i { background:linear-gradient(90deg,#2b3a8f,#ff9d5c); }
+  .meter u { position:absolute; top:0; bottom:0; width:2px; background:#fff; }
+  .spacer { flex:1; }
+  button { font:inherit; font-size:14px; color:var(--ink); background:rgba(255,255,255,.07); border:1px solid var(--line);
+    padding:8px 14px; border-radius:10px; cursor:pointer; min-height:40px; }
+  button:hover { background:rgba(255,255,255,.14); }
+  button.go { background:var(--glow); color:#1b2003; border-color:var(--glow); font-weight:600; }
+  button:focus-visible { outline:2px solid var(--glow); outline-offset:2px; }
+  #stage { position:relative; overflow:hidden; }
+  canvas { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:none; }
+  .overlay { position:absolute; inset:0; display:grid; place-items:center; background:rgba(7,8,22,.7); padding:16px; }
+  .overlay[hidden] { display:none; }
+  .card { max-width:540px; width:100%; background:#10112a; border:1px solid var(--line); border-radius:18px; padding:26px; }
+  .card h1 { font:600 44px/1.05 Fraunces, Georgia, serif; margin:0 0 8px; color:var(--glow); }
+  .card h2 { font:600 32px/1.1 Fraunces, Georgia, serif; margin:0 0 10px; }
+  .card p { margin:0 0 12px; color:#d6d4e6; }
+  .card ul { margin:0 0 16px; padding-left:20px; color:#d6d4e6; }
+  .card li { margin:5px 0; } .card li b { color:var(--ink); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:16px; }
+  .small { font-size:13px; color:var(--dim); }
+  .banner { position:absolute; left:50%; top:22%; transform:translate(-50%,-50%); font:600 34px/1 Fraunces, Georgia, serif;
+    color:var(--glow); text-shadow:0 0 24px rgba(233,255,143,.6); pointer-events:none; opacity:0; transition:opacity .4s; white-space:nowrap; }
+  .banner.show { opacity:1; }
+  @media (max-width:700px) { header { gap:8px; padding:6px 8px; } .meter { width:60px; } .hide-sm { display:none; } .card h1 { font-size:34px; } .card { padding:18px; } }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <header>
+    <b>Night Chorus</b>
+    <div class="stat">Night <strong id="night">1</strong></div>
+    <div class="stat">Dawn <div class="meter dawn"><i id="dawnBar"></i></div></div>
+    <div class="stat"><span class="hide-sm">Harmony</span> <div class="meter"><i id="harmBar"></i></div></div>
+    <div class="stat">Chorus <strong id="chorus">0%</strong><span class="hide-sm">/ <span id="target">60%</span></span></div>
+    <div class="stat">Moths <strong id="moths">0</strong></div>
+    <div class="stat">Score <strong id="score">0</strong></div>
+    <div class="spacer"></div>
+    <button id="mute" title="Sound on/off (M)">Sound on</button>
+  </header>
+  <main id="stage">
+    <canvas id="c" aria-label="Night meadow full of fireflies"></canvas>
+    <div class="banner" id="banner"></div>
+
+    <div class="overlay" id="intro">
+      <div class="card">
+        <h1>Night Chorus</h1>
+        <p>Every firefly is a little clock. When one flashes, it nudges its neighbours toward flashing too. Push them over the edge and they flash instantly, and that sets off <b>chain reactions</b>.</p>
+        <ul>
+          <li><b>Click</b> (or tap, or press Space) to send a pulse of light. Fireflies that are almost ready to flash will go off, and they learn your tempo.</li>
+          <li>Pulse <b>right after a big group flashes</b> (your cursor rings green) to be on the beat: a bigger, stronger pulse.</li>
+          <li><b>Hold</b> the mouse down to lure fireflies toward you.</li>
+          <li><b>Moths</b> (pink scribbles) knock fireflies off the beat. Make a big group flash right next to one to burn it away.</li>
+          <li>Win the night by getting enough of the swarm to <b>flash together</b> before dawn.</li>
+        </ul>
+        <p class="small">Turn your sound on: the more in sync the swarm is, the more musical it sounds.</p>
+        <div class="row"><button class="go" id="start">Begin the night</button><span class="small" id="bestTxt" style="align-self:center"></span></div>
+      </div>
+    </div>
+
+    <div class="overlay" id="end" hidden>
+      <div class="card">
+        <h2 id="endTitle"></h2>
+        <p id="endText"></p>
+        <div class="row"><button class="go" id="endGo"></button><button id="endRetry">Replay this night</button></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+{
+"use strict";
+const $ = id => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d'), stage = $('stage');
+const TAU = Math.PI * 2, rnd = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
+const clamp = (v, a = 0, b = 1) => v < a ? a : v > b ? b : v;
+
+/* ============================================================ math */
+// Mirollo–Strogatz pulse-coupled oscillators: phase φ ∈ [0,1) rises steadily,
+// "charge" x = f(φ) is concave, a pulse adds ε to x, and reaching 1 means flash.
+const B = 3, EB1 = Math.exp(B) - 1;
+const fCharge = ph => Math.log(1 + EB1 * ph) / B;
+const gPhase = x => (Math.exp(B * x) - 1) / EB1;
+const EPS = 0.036, CAP = 0.7, EPS_P = 0.5, REFRACT = 0.08, WINDOW = 0.22, TEMPO = 0.65;
+
+/* ============================================================ world state */
+let W = 1, H = 1, DPR = 1, U = 30;          // U = world unit in CSS px
+let flies = [], moths = [], events = [], sparks = [];
+let night = 1, T = 0, dawnAt = 75, target = 0.75, best = 0, score = 0, state = 'intro', harmony = 0, chorus = 0;
+let player = { x: 0, y: 0, charge: 1, held: false, inside: false };
+let hi = { night: 0, score: 0 };
+try { hi = JSON.parse(localStorage.getItem('night-chorus') || '{"night":0,"score":0}'); } catch (e) {}
+
+function nightSpec(n) {
+  return { flies: Math.min(240, 60 + n * 18), moths: n === 1 ? 0 : Math.min(7, Math.floor(n / 1.5)),
+    target: Math.min(0.86, 0.56 + n * 0.04), dawn: 70 + Math.min(40, n * 5), spread: Math.min(0.35, 0.12 + n * 0.03), hp: 7 + n * 1.5 };
+}
+
+function startNight(n) {
+  night = n; const sp = nightSpec(n);
+  T = 0; dawnAt = sp.dawn; target = sp.target; best = 0; events = []; sparks = [];
+  flies = Array.from({ length: sp.flies }, () => {
+    const x = rnd(W * 0.04, W * 0.96), y = rnd(H * 0.06, H * 0.94);
+    return { x, y, vx: 0, vy: 0, ph: rnd(), w: TEMPO * (1 + rnd(-sp.spread, sp.spread)), flash: 0, last: -9, fired: false, note: 0, wob: rnd(TAU) };
+  });
+  moths = Array.from({ length: sp.moths }, (_, i) => makeMoth(sp.hp, i));
+  state = 'play'; $('intro').hidden = true; $('end').hidden = true;
+  $('night').textContent = n; $('target').textContent = Math.round(target * 100) + '%';
+  banner(`Night ${n}`); audio.drone(true);
+}
+function makeMoth(hp, i) {
+  const side = i % 2;
+  return { cx: side ? W * 0.85 : W * 0.15, cy: rnd(H * 0.2, H * 0.8), tx: rnd(W * 0.2, W * 0.8), ty: rnd(H * 0.2, H * 0.8),
+    s: [rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)], trail: [], light: 0, hp, b: 0.19 + rnd(0.02), hx: 0, hy: 0, dead: false, rot: rnd(TAU) };
+}
+
+/* ============================================================ firing + cascades */
+const kick = [], src = [];
+function fire(i, from, depth, viaPlayer) {
+  const f = flies[i]; f.ph = 0; f.fired = true; f.flash = 1; f.last = T;
+  events.push({ i, from, t: T, depth, px: player.x, py: player.y });
+  frameNotes.push(f.x / W);
+  for (const m of moths) if (!m.dead && Math.hypot(f.x - m.hx, f.y - m.hy) < U * 4.5) m.light += 1;
+  if (viaPlayer) { score += depth; f.w += (TEMPO - f.w) * 0.35; }   // Ermentrout: fireflies adapt their tempo to the beat they hear
+}
+function spreadFrom(wave) {
+  const R2 = (U * 2.8) ** 2;
+  for (const i of wave) { const a = flies[i];
+    for (let j = 0; j < flies.length; j++) { const b = flies[j]; if (b.fired) continue;
+      const dx = a.x - b.x, dy = a.y - b.y; if (dx * dx + dy * dy < R2) { kick[j] += EPS; src[j] = i; } } }
+}
+function resolve(viaPlayer, startDepth) {
+  let depth = startDepth;
+  for (let guard = 0; guard < 60; guard++) {
+    const wave = [];
+    for (let j = 0; j < flies.length; j++) {
+      if (!(kick[j] > 0)) continue; const f = flies[j];
+      if (!f.fired && f.ph >= REFRACT) { const x = fCharge(f.ph) + Math.min(kick[j], CAP); if (x >= 1) wave.push(j); else f.ph = gPhase(x); }
+      kick[j] = 0;
+    }
+    if (!wave.length) break;
+    depth++;
+    for (const j of wave) fire(j, src[j], depth, viaPlayer);
+    spreadFrom(wave);
+  }
+  if (viaPlayer && depth > 4) { combo(depth); }
+}
+function pulse() {
+  if (state !== 'play' || player.charge < 1) return;
+  player.charge = 0;
+  const onBeat = T - lastBig < 0.3, R = U * 5 * (onBeat ? 1.6 : 1), P = EPS_P * (onBeat ? 1.3 : 1);
+  if (onBeat) { score += 10; banner('On the beat!', 700); }
+  audio.thump(onBeat); sparks.push({ x: player.x, y: player.y, t: T, r: R, beat: onBeat });
+  for (let j = 0; j < flies.length; j++) { kick[j] = 0; src[j] = -2; }
+  for (let j = 0; j < flies.length; j++) { const f = flies[j], d = Math.hypot(f.x - player.x, f.y - player.y); if (d < R) kick[j] = P * (1 - 0.45 * d / R); }
+  resolve(true, 0);
+}
+let lastCombo = 0, lastBig = -9, beatFlash = 0;
+function combo(depth) { if (T - lastCombo < 1) return; lastCombo = T; banner(`Chain ×${depth}`, 900); }
+
+/* ============================================================ update */
+let frameNotes = [];
+function update(dt) {
+  T += dt; player.charge = Math.min(1, player.charge + dt / 0.5);
+  for (let j = 0; j < flies.length; j++) { flies[j].fired = false; kick[j] = 0; src[j] = -1; }
+  // moths ride the Thomas attractor:  dx/dt = sin y − b·x,  dy/dt = sin z − b·y,  dz/dt = sin x − b·z
+  for (const m of moths) {
+    if (m.dead) continue;
+    const s = m.s, h = dt * 2.2;
+    for (let k = 0; k < 3; k++) { const [x, y, z] = s; s[0] += (Math.sin(y) - m.b * x) * h / 3; s[1] += (Math.sin(z) - m.b * y) * h / 3; s[2] += (Math.sin(x) - m.b * z) * h / 3; }
+    m.rot += dt * 0.3;
+    if (Math.hypot(m.tx - m.cx, m.ty - m.cy) < U) { m.tx = rnd(W * 0.15, W * 0.85); m.ty = rnd(H * 0.15, H * 0.85); }
+    const sp = U * 0.9 * dt, d = Math.hypot(m.tx - m.cx, m.ty - m.cy) || 1;
+    m.cx += (m.tx - m.cx) / d * sp; m.cy += (m.ty - m.cy) / d * sp;
+    const ca = Math.cos(m.rot), sa = Math.sin(m.rot), sc = U * 1.05;
+    m.hx = m.cx + (s[0] * ca - s[2] * sa) * sc; m.hy = m.cy + (s[1]) * sc;
+    m.trail.push([m.hx, m.hy]); if (m.trail.length > 120) m.trail.shift();
+    m.light *= Math.exp(-dt * 3.5);
+    for (const f of flies) {            // scramble nearby rhythms
+      const dx = f.x - m.hx, dy = f.y - m.hy, d2 = dx * dx + dy * dy;
+      if (d2 < (U * 2.4) ** 2) { if (Math.random() < dt * 5) f.ph = rnd(); const dd = Math.sqrt(d2) || 1; f.vx += dx / dd * U * 3 * dt; f.vy += dy / dd * U * 3 * dt; }
+    }
+    if (m.light > m.hp) killMoth(m);
+  }
+  // fireflies drift, and the lantern lures them
+  for (const f of flies) {
+    f.wob += dt * rnd(0.5, 1.5);
+    f.vx += Math.cos(f.wob) * U * 0.6 * dt; f.vy += Math.sin(f.wob * 0.8) * U * 0.6 * dt;
+    if (player.held) { const dx = player.x - f.x, dy = player.y - f.y, d = Math.hypot(dx, dy); if (d < U * 8 && d > U * 0.8) { f.vx += dx / d * U * 5 * dt; f.vy += dy / d * U * 5 * dt; } }
+    f.vx *= Math.exp(-dt * 1.6); f.vy *= Math.exp(-dt * 1.6);
+    f.x += f.vx * dt; f.y += f.vy * dt;
+    if (f.x < 8) f.vx += 40 * dt; if (f.x > W - 8) f.vx -= 40 * dt; if (f.y < 8) f.vy += 40 * dt; if (f.y > H - 8) f.vy -= 40 * dt;
+    f.x = clamp(f.x, 2, W - 2); f.y = clamp(f.y, 2, H - 2);
+    f.flash *= Math.exp(-dt * 5);
+    f.ph += f.w * dt;
+  }
+  // natural flashes, then the cascade they trigger
+  const wave = [];
+  for (let j = 0; j < flies.length; j++) if (flies[j].ph >= 1) wave.push(j);
+  if (wave.length) {
+    const before = events.length;
+    for (const j of wave) fire(j, -1, 0, false); spreadFrom(wave); resolve(false, 0);
+    if (events.length - before >= Math.max(6, flies.length * 0.1)) { lastBig = T; beatFlash = 1; }
+  }
+  beatFlash *= Math.exp(-dt * 4);
+
+  // chorus = share that flashed in the same instant;  harmony = Kuramoto order parameter r
+  let together = 0, cx = 0, cy = 0;
+  for (const f of flies) { if (T - f.last < WINDOW) together++; cx += Math.cos(f.ph * TAU); cy += Math.sin(f.ph * TAU); }
+  chorus = together / flies.length; harmony += (Math.hypot(cx, cy) / flies.length - harmony) * 0.1;
+  if (chorus > best) best = chorus;
+  events = events.filter(e => T - e.t < 0.35);
+  sparks = sparks.filter(s => T - s.t < 0.6);
+  audio.notes(frameNotes); frameNotes = [];
+  if (chorus >= target) win();
+  else if (T >= dawnAt) lose();
+}
+function killMoth(m) {
+  m.dead = true; score += 50; audio.mothDie(); banner('Moth burned away! +50', 1100);
+  for (let k = 0; k < 24; k++) sparks.push({ x: m.hx, y: m.hy, t: T, r: U * rnd(1, 4), moth: true });
+}
+
+/* ============================================================ win / lose */
+function win() {
+  state = 'end'; const bonus = Math.round((dawnAt - T) * 5) + night * 20; score += bonus;
+  for (const f of flies) f.flash = 1;
+  audio.chord(); audio.drone(false);
+  if (night + 1 > hi.night) hi.night = night; hi.score = Math.max(hi.score, score); save();
+  setTimeout(() => {
+    $('endTitle').textContent = `Night ${night}: the chorus sings`;
+    $('endText').textContent = `${Math.round(chorus * 100)}% of the swarm flashed as one, with ${Math.ceil(dawnAt - T)} s to spare (+${bonus} points). Score so far: ${score}. Next night: more fireflies, more moths, a harder target.`;
+    $('endGo').textContent = `Night ${night + 1}`; $('endGo').onclick = () => startNight(night + 1);
+    $('end').hidden = false;
+  }, 1200);
+}
+function lose() {
+  state = 'end'; audio.fail(); audio.drone(false); hi.score = Math.max(hi.score, score); save();
+  $('endTitle').textContent = 'Dawn broke';
+  $('endText').textContent = `Best chorus tonight: ${Math.round(best * 100)}% (you needed ${Math.round(target * 100)}%). Tip: wait until a crowd of fireflies is glowing brighter, about to flash, then pulse in the middle of them. Clusters that already flash together kick their neighbours much harder.`;
+  $('endGo').textContent = 'Start over from night 1'; $('endGo').onclick = () => { score = 0; startNight(1); };
+  $('end').hidden = false;
+}
+$('endRetry').onclick = () => { startNight(night); };
+const save = () => { try { localStorage.setItem('night-chorus', JSON.stringify(hi)); } catch (e) {} };
+
+/* ============================================================ audio (all generated) */
+const audio = (() => {
+  let AC = null, master = null, verb = null, droneNodes = null, muted = false, lastNote = 0;
+  const SCALE = [0, 2, 4, 7, 9], freqFor = x => { const k = Math.floor(clamp(x) * 14.99); return 196 * Math.pow(2, (SCALE[k % 5] + 12 * Math.floor(k / 5)) / 12); };
+  function init() {
+    if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+    try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
+    master = AC.createGain(); master.gain.value = muted ? 0 : 0.7;
+    const comp = AC.createDynamicsCompressor(); master.connect(comp); comp.connect(AC.destination);
+    verb = AC.createConvolver(); const len = AC.sampleRate * 2.6, buf = AC.createBuffer(2, len, AC.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = buf.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3); }
+    verb.buffer = buf; const vg = AC.createGain(); vg.gain.value = 0.45; verb.connect(vg); vg.connect(master);
+  }
+  function tone(f, t0, dur, g, type = 'sine', wet = true) {
+    const o = AC.createOscillator(), e = AC.createGain(); o.type = type; o.frequency.value = f;
+    e.gain.setValueAtTime(0.0001, t0); e.gain.exponentialRampToValueAtTime(g, t0 + 0.01); e.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(e); e.connect(master); if (wet) e.connect(verb); o.start(t0); o.stop(t0 + dur + 0.05);
+  }
+  return {
+    init, setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : 0.7; },
+    notes(list) {
+      if (!AC || !list.length) return; const t = AC.currentTime;
+      if (list.length < 3 && t - lastNote < 0.035) return; lastNote = t;
+      const uniq = [...new Set(list.map(x => Math.floor(clamp(x) * 14.99)))].slice(0, 6);
+      const g = Math.min(0.22, 0.05 + Math.sqrt(list.length) * 0.012);
+      for (const k of uniq) { tone(freqFor((k + 0.5) / 15), t, 0.9, g / Math.sqrt(uniq.length), 'triangle'); tone(freqFor((k + 0.5) / 15) * 2, t, 0.5, g * 0.25 / Math.sqrt(uniq.length)); }
+    },
+    thump(beat) {
+      if (!AC) return; const t = AC.currentTime, o = AC.createOscillator(), e = AC.createGain();
+      if (beat) tone(784, t, 0.4, 0.08, 'sine');
+      o.frequency.setValueAtTime(beat ? 230 : 170, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.25);
+      e.gain.setValueAtTime(0.35, t); e.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+      o.connect(e); e.connect(master); o.start(t); o.stop(t + 0.35);
+    },
+    mothDie() { if (!AC) return; const t = AC.currentTime; [0, 4, 7, 12, 16, 19].forEach((s, i) => tone(392 * Math.pow(2, s / 12), t + i * 0.055, 0.6, 0.12, 'sine')); },
+    chord() { if (!AC) return; const t = AC.currentTime; [0, 4, 7, 12, 16].forEach(s => tone(196 * Math.pow(2, s / 12), t, 3.5, 0.1, 'triangle')); },
+    fail() { if (!AC) return; const t = AC.currentTime; [12, 7, 3, 0].forEach((s, i) => tone(147 * Math.pow(2, s / 12), t + i * 0.22, 1.1, 0.1, 'sine')); },
+    drone(on) {
+      if (!AC) return;
+      if (on && !droneNodes) {
+        const g = AC.createGain(); g.gain.value = 0; g.gain.linearRampToValueAtTime(0.05, AC.currentTime + 2);
+        const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 400; lp.connect(g); g.connect(master);
+        const os = [49, 73.5, 98.4].map(f => { const o = AC.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(lp); o.start(); return o; });
+        droneNodes = { g, os };
+      } else if (!on && droneNodes) {
+        const { g, os } = droneNodes, t = AC.currentTime; g.gain.cancelScheduledValues(t); g.gain.setValueAtTime(g.gain.value, t); g.gain.linearRampToValueAtTime(0, t + 1.5);
+        os.forEach(o => o.stop(t + 1.6)); droneNodes = null;
+      }
+    },
+  };
+})();
+
+/* ============================================================ drawing */
+let bg = null, sprite = null;
+function makeSprite() {
+  const s = document.createElement('canvas'); s.width = s.height = 64; const c = s.getContext('2d');
+  const g = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,230,1)'); g.addColorStop(0.18, 'rgba(233,255,143,.85)'); g.addColorStop(0.5, 'rgba(160,230,90,.22)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  c.fillStyle = g; c.fillRect(0, 0, 64, 64); return s;
+}
+function makeBackground() {
+  const b = document.createElement('canvas'); b.width = W * DPR; b.height = H * DPR; const c = b.getContext('2d'); c.scale(DPR, DPR);
+  const g = c.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#05061a'); g.addColorStop(0.6, '#0c0f2e'); g.addColorStop(1, '#141a33');
+  c.fillStyle = g; c.fillRect(0, 0, W, H);
+  for (let i = 0; i < W * H / 2500; i++) { c.fillStyle = `rgba(255,255,255,${rnd(0.1, 0.6)})`; c.fillRect(rnd(W), rnd(H * 0.7), rnd(0.6, 1.6), rnd(0.6, 1.6)); }
+  c.fillStyle = '#080a18';
+  c.beginPath(); c.moveTo(0, H);
+  for (let x = 0; x <= W; x += 6) c.lineTo(x, H - 18 - Math.sin(x * 0.004) * 14 - Math.sin(x * 0.013 + 1) * 6 - (Math.random() < 0.3 ? rnd(4, 16) : 0));
+  c.lineTo(W, H); c.fill();
+  return b;
+}
+function draw() {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.drawImage(bg, 0, 0, W, H);
+  // chain lightning: who set off whom
+  ctx.lineCap = 'round';
+  for (const e of events) {
+    const a = 1 - (T - e.t) / 0.35; if (a <= 0) continue; const f = flies[e.i]; if (!f) continue;
+    let sx, sy; if (e.from >= 0 && flies[e.from]) { sx = flies[e.from].x; sy = flies[e.from].y; } else if (e.from === -2) { sx = e.px; sy = e.py; } else continue;
+    ctx.strokeStyle = e.from === -2 ? `rgba(255,255,255,${a * 0.55})` : `rgba(233,255,143,${a * 0.5})`;
+    ctx.lineWidth = 1 + Math.min(3, e.depth * 0.25); ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(f.x, f.y); ctx.stroke();
+  }
+  // moths
+  for (const m of moths) {
+    if (m.dead || m.trail.length < 2) continue;
+    for (let k = 1; k < m.trail.length; k++) {
+      const a = k / m.trail.length; ctx.strokeStyle = `rgba(255,95,210,${a * 0.8})`; ctx.lineWidth = 1 + a * 2.5;
+      ctx.beginPath(); ctx.moveTo(m.trail[k - 1][0], m.trail[k - 1][1]); ctx.lineTo(m.trail[k][0], m.trail[k][1]); ctx.stroke();
+    }
+    const flap = Math.sin(T * 22) * 0.5 + 0.5;
+    ctx.fillStyle = '#ffb3ec'; ctx.beginPath(); ctx.ellipse(m.hx - 5, m.hy, 6 + flap * 3, 4, -0.5, 0, TAU); ctx.ellipse(m.hx + 5, m.hy, 6 + flap * 3, 4, 0.5, 0, TAU); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(m.hx, m.hy, 16, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(m.light / m.hp)); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,95,210,.18)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(m.hx, m.hy, U * 2.4, 0, TAU); ctx.stroke();
+  }
+  // fireflies: they glow brighter as they get close to flashing
+  ctx.globalCompositeOperation = 'lighter';
+  for (const f of flies) {
+    const ready = f.ph * f.ph * f.ph, s = 7 + ready * 6 + f.flash * 30;
+    ctx.globalAlpha = Math.min(1, 0.32 + ready * 0.4 + f.flash);
+    ctx.drawImage(sprite, f.x - s, f.y - s, s * 2, s * 2);
+  }
+  ctx.globalAlpha = 1;
+  for (const s of sparks) {
+    const a = 1 - (T - s.t) / 0.6; if (a <= 0) continue;
+    ctx.strokeStyle = s.moth ? `rgba(255,150,230,${a})` : s.beat ? `rgba(233,255,143,${a * 0.9})` : `rgba(255,255,240,${a * 0.6})`; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r * (1.2 - a * 0.6) * (s.moth ? 1 : 1), 0, TAU); ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  // lantern
+  if (player.inside && state === 'play') {
+    const R = U * 5;
+    ctx.strokeStyle = 'rgba(255,255,255,.14)'; ctx.lineWidth = 1; ctx.setLineDash([4, 6]); ctx.beginPath(); ctx.arc(player.x, player.y, R, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+    if (T - lastBig < 0.3) { ctx.strokeStyle = `rgba(233,255,143,${0.9 * (1 - (T - lastBig) / 0.3)})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(player.x, player.y, 18 + (T - lastBig) * 40, 0, TAU); ctx.stroke(); }
+    ctx.strokeStyle = player.charge >= 1 ? '#fff' : 'rgba(255,255,255,.5)'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(player.x, player.y, 11, -Math.PI / 2, -Math.PI / 2 + TAU * player.charge); ctx.stroke();
+    ctx.fillStyle = player.held ? '#e9ff8f' : '#fff'; ctx.beginPath(); ctx.arc(player.x, player.y, 3.5, 0, TAU); ctx.fill();
+  }
+  // dawn creeping in
+  const dawnF = state === 'play' ? clamp((T / dawnAt - 0.6) / 0.4) : 0;
+  if (dawnF > 0) { const g = ctx.createLinearGradient(0, H, 0, H * 0.3); g.addColorStop(0, `rgba(255,140,80,${dawnF * 0.35})`); g.addColorStop(1, 'rgba(255,140,80,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
+}
+
+/* ============================================================ HUD, input, loop */
+let bannerT;
+function banner(text, ms = 1500) { const b = $('banner'); b.textContent = text; b.classList.add('show'); clearTimeout(bannerT); bannerT = setTimeout(() => b.classList.remove('show'), ms); }
+function hud() {
+  $('dawnBar').style.width = clamp(T / dawnAt) * 100 + '%';
+  $('harmBar').style.width = clamp(harmony) * 100 + '%';
+  $('chorus').textContent = Math.round(best * 100) + '%';
+  $('moths').textContent = moths.filter(m => !m.dead).length;
+  $('score').textContent = score;
+}
+function resize() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  const nW = stage.clientWidth, nH = stage.clientHeight, sx = nW / W, sy = nH / H;
+  if (flies.length) { for (const f of flies) { f.x *= sx; f.y *= sy; } for (const m of moths) { m.cx *= sx; m.cy *= sy; m.tx *= sx; m.ty *= sy; m.trail = []; } }
+  W = nW; H = nH; cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  U = Math.sqrt(W * H) / 30; bg = makeBackground();
+}
+new ResizeObserver(resize).observe(stage);
+
+const pos = e => { const r = cv.getBoundingClientRect(); player.x = e.clientX - r.left; player.y = e.clientY - r.top; player.inside = true; };
+cv.addEventListener('pointerdown', e => { audio.init(); cv.setPointerCapture(e.pointerId); pos(e); player.held = true; pulse(); });
+cv.addEventListener('pointermove', pos);
+const up = () => { player.held = false; };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('pointerleave', () => { player.inside = false; });
+addEventListener('keydown', e => {
+  if (e.key === ' ' && state === 'play') { e.preventDefault(); audio.init(); pulse(); }
+  else if (e.key === 'm' || e.key === 'M') $('mute').click();
+});
+let muted = false;
+$('mute').onclick = () => { muted = !muted; audio.setMuted(muted); $('mute').textContent = muted ? 'Sound off' : 'Sound on'; };
+$('start').onclick = () => { audio.init(); score = 0; startNight(1); };
+if (hi.night) $('bestTxt').textContent = `Your best: night ${hi.night + 1} reached, ${hi.score} points`;
+
+let last = performance.now(), hudN = 0;
+function loop(now) {
+  const dt = Math.min(0.04, (now - last) / 1000); last = now;
+  if (state === 'play') update(dt);
+  else { for (const f of flies) { f.flash *= 0.97; if (state === 'intro' && Math.random() < 0.004) f.flash = 1; } }
+  if (bg) draw();
+  if (++hudN % 4 === 0) hud();
+  requestAnimationFrame(loop);
+}
+// read-only peek for automated tests
+window.nightChorus = { _start: n => { audio.init(); startNight(n); }, _flies: () => flies.map(f => [f.x, f.y, f.ph]), info: () => ({ state, T: +T.toFixed(1), chorus: +chorus.toFixed(2), best: +best.toFixed(2), harmony: +harmony.toFixed(2), score, moths: moths.filter(m => !m.dead).length, flies: flies.length, W, H, U }) };
+
+sprite = makeSprite();
+resize();
+// gentle demo swarm behind the intro card
+flies = Array.from({ length: 70 }, () => ({ x: rnd(W), y: rnd(H), vx: 0, vy: 0, ph: rnd(), w: 0.65, flash: rnd(), last: -9, fired: false, wob: rnd(TAU) }));
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
