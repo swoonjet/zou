@@ -2,8 +2,11 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import sharp from "sharp";
-import { DATA_DIR, readEmbedding, writeEmbedding, type Embedded } from "./db.ts";
+import { DATA_DIR, readEmbedding, readLook, writeEmbedding, writeLook, type Seen } from "./db.ts";
+import { lookOf } from "./look.ts";
+import type { SourceImage } from "./types.ts";
 import { FriendlyError, mapLimit } from "./util.ts";
+import { VISUAL_WORDS } from "./words.ts";
 
 /**
  * CLIP turns pictures and words into lists of numbers that can be compared.
@@ -59,12 +62,32 @@ export async function embedTexts(texts: string[]): Promise<Float32Array[]> {
   return texts.map((t) => readEmbedding(key(t))!.vector);
 }
 
+/** The plain words that fit a picture best. */
+export async function wordsFor(vector: Float32Array, count: number): Promise<string[]> {
+  const words = await embedTexts(VISUAL_WORDS.map((w) => `a picture of ${w}`));
+  return words
+    .map((v, n) => ({ word: VISUAL_WORDS[n], score: similarity(v, vector) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, count)
+    .map((w) => w.word);
+}
+
+const measureKey = (picture: string) => `${MODEL}|image|${picture}`;
+const pictureName = (i: SourceImage) => (i.id.startsWith("upload:") ? i.id : i.thumb);
+/** How to find an image's measurements in the library. */
+export const libraryEntry = (image: SourceImage) => ({ image, picture: measureKey(pictureName(image)) });
+/** Any image from the library or a source, ready to be measured. */
+export const pictureOf = (i: SourceImage): Picture => ({
+  key: pictureName(i),
+  read: () => (i.id.startsWith("upload:") ? readUpload(i.id.slice(7)) : download(i.thumb)),
+});
+
 type Picture = { key: string; read: () => Promise<Buffer> };
 
 /** Pictures that can't be read come back as undefined. */
-export async function embedPictures(pictures: Picture[]): Promise<(Embedded | undefined)[]> {
-  const key = (p: Picture) => `${MODEL}|image|${p.key}`;
-  const ready = await mapLimit(pictures.filter((p) => !readEmbedding(key(p))), 8, async (p) => {
+export async function embedPictures(pictures: Picture[]): Promise<(Seen | undefined)[]> {
+  const key = (p: Picture) => measureKey(p.key);
+  const ready = await mapLimit(pictures.filter((p) => !readEmbedding(key(p)) || !readLook(key(p))), 8, async (p) => {
     try {
       const img = sharp(await p.read(), { limitInputPixels: 80_000_000 }).autoOrient().flatten({ background: "#fff" });
       const { width, height } = (await img.metadata()).autoOrient;
@@ -82,10 +105,17 @@ export async function embedPictures(pictures: Picture[]): Promise<(Embedded | un
       const images = batch.map((b) => new m.RawImage(new Uint8ClampedArray(b.pixels), SIZE, SIZE, 3));
       const { image_embeds } = await m.vision(await m.processor(images));
       rows(image_embeds.data as Float32Array, batch.length)
-        .forEach((vector, j) => writeEmbedding(batch[j].key, { vector, aspect: batch[j].aspect }));
+        .forEach((vector, j) => {
+          writeEmbedding(batch[j].key, { vector, aspect: batch[j].aspect });
+          writeLook(batch[j].key, lookOf(batch[j].pixels, SIZE));
+        });
     }
   }
-  return pictures.map((p) => readEmbedding(key(p)));
+  return pictures.map((p) => {
+    const e = readEmbedding(key(p));
+    const look = readLook(key(p));
+    return e && look && { ...e, look };
+  });
 }
 
 const MAX_BYTES = 12 * 1024 * 1024;

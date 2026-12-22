@@ -1,9 +1,10 @@
 "use client";
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { labelOf, type CollideEvent, type Collision, type Ingredient, type PlacedImage, type Recipe } from "@/lib/types.ts";
 import { CollisionMap } from "./CollisionMap.tsx";
 import { IngredientInput } from "./IngredientInput.tsx";
+import { Nav } from "./Nav.tsx";
+import { post, Saver } from "./Saver.tsx";
 
 type Slot = Ingredient | null;
 const filled = (s: Slot): s is Ingredient => Boolean(s && (s.kind === "image" || s.text.trim()));
@@ -70,7 +71,7 @@ export function Collider({ recipe }: { recipe?: Recipe }) {
   if (!collision) {
     return (
       <main className="start">
-        <h1>Collision</h1>
+        <Nav here="Collision" />
         <form onSubmit={run}>
           <IngredientInput label="First thing" placeholder="Swiss modernism" value={slots[0]} onChange={set(0)} autoFocus />
           <span className="plus" aria-hidden>+</span>
@@ -117,67 +118,16 @@ export function Collider({ recipe }: { recipe?: Recipe }) {
           />
         </div>
         <Saver
-          key={collision.id} collision={collision} saved={saved} parent={parent} blocked={changed || Boolean(stage)}
+          key={collision.id} what="recipe" path="/r/" suggestion={collision.ingredients.map(labelOf).join(" + ")}
+          saved={saved} parent={parent} blocked={changed || Boolean(stage)}
+          save={async (name) => (await post<{ id: string }>("/api/recipes", { name, collisionId: collision.id, parentId: parent?.id })).id}
           onSaved={(r) => { setSaved(r); history.replaceState(null, "", `/r/${r.id}`); document.title = r.name; }}
-        />
+        >
+          <Nav here="Collision" />
+        </Saver>
       </footer>
       {open && <Detail image={open} onClose={() => setOpen(null)} />}
     </main>
-  );
-}
-
-type SaverProps = {
-  collision: Collision; saved: { id: string; name: string } | null; parent?: { id: string; name: string };
-  blocked: boolean; onSaved: (r: { id: string; name: string }) => void;
-};
-function Saver({ collision, saved, parent, blocked, onSaved }: SaverProps) {
-  const [naming, setNaming] = useState(false);
-  const [name, setName] = useState(collision.ingredients.map(labelOf).join(" + ").slice(0, 120));
-  const [note, setNote] = useState("");
-
-  async function save(e: React.FormEvent) {
-    e.preventDefault();
-    try {
-      const res = await fetch("/api/recipes", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, collisionId: collision.id, parentId: parent?.id }),
-      });
-      const data = await res.json();
-      if (!res.ok) return setNote(data.message);
-      setNaming(false);
-      setNote("");
-      onSaved({ id: data.id, name: name.trim() });
-    } catch {
-      setNote("That didn't save. Try again.");
-    }
-  }
-  async function copy() {
-    const url = `${location.origin}/r/${saved!.id}`;
-    try { await navigator.clipboard.writeText(url); setNote("Link copied"); }
-    catch { setNote(url); } // some browsers block copying, so show it instead
-  }
-
-  return (
-    <div className="saver">
-      <div className="named">
-        {saved && <strong>{saved.name}</strong>}
-        {parent && <span>from <a href={`/r/${parent.id}`}>{parent.name}</a></span>}
-      </div>
-      {note && <span role="status" className="note">{note}</span>}
-      {saved ? (
-        <button type="button" onClick={copy}>Copy link</button>
-      ) : naming ? (
-        <form onSubmit={save}>
-          <input type="text" aria-label="Recipe name" value={name} maxLength={120} autoFocus
-            onFocus={(e) => e.target.select()} onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Escape") setNaming(false); }} />
-          <button disabled={!name.trim() || blocked}>Save</button>
-        </form>
-      ) : (
-        <button type="button" disabled={blocked} onClick={() => setNaming(true)}>Save recipe</button>
-      )}
-      <Link href="/" onClick={(e) => { e.preventDefault(); location.href = "/"; }}>Start over</Link>
-    </div>
   );
 }
 
@@ -195,6 +145,7 @@ function Detail({ image, onClose }: { image: PlacedImage; onClose: () => void })
         <p className="links">
           <a href={image.pageUrl} target="_blank" rel="noreferrer">See it on {image.source}</a>
           {image.originUrl && <a href={image.originUrl} target="_blank" rel="noreferrer">Original page</a>}
+          <a href={`/current?from=${encodeURIComponent(image.id)}`}>Follow the current from here</a>
         </p>
         <button type="button" onClick={() => dialog.current?.close()}>Close</button>
       </div>

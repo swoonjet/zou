@@ -1,10 +1,10 @@
 import type { Collision, Ingredient, SourceImage } from "./types.ts";
 import { saveCollision } from "./db.ts";
-import { download, embedPictures, embedTexts, isUploadId, readUpload, similarity } from "./embed.ts";
+import { embedPictures, embedTexts, isUploadId, pictureOf, readUpload, similarity, wordsFor } from "./embed.ts";
 import { place } from "./place.ts";
 import { activeSources, cachedSearch } from "./sources/index.ts";
 import { FriendlyError } from "./util.ts";
-import { keywords, VISUAL_WORDS } from "./words.ts";
+import { keywords } from "./words.ts";
 
 /** Check what the browser sent. Fewer than two ingredients is refused on purpose. */
 export function parseIngredients(input: unknown): Ingredient[] {
@@ -30,12 +30,7 @@ async function prepare(i: Ingredient): Promise<Prepared> {
   const [picture] = await embedPictures([{ key: `upload:${i.uploadId}`, read: () => readUpload(i.uploadId) }]);
   if (!picture) throw new FriendlyError("That image couldn't be read. Try another one.");
   // Sources only understand words, so describe the picture in a few.
-  const words = await embedTexts(VISUAL_WORDS.map((w) => `a picture of ${w}`));
-  const best = words
-    .map((v, n) => ({ word: VISUAL_WORDS[n], score: similarity(v, picture.vector) }))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3);
-  return { vector: picture.vector, queries: best.map((b) => b.word) };
+  return { vector: picture.vector, queries: await wordsFor(picture.vector, 3) };
 }
 
 const PER_QUERY = 24;
@@ -77,13 +72,13 @@ export async function collide(ingredients: Ingredient[], say: (stage: string) =>
 
   const candidates = [...pool.values()];
   say(`Placing ${candidates.length} images`);
-  const pictures = await embedPictures(candidates.map((c) => ({ key: c.thumb, read: () => download(c.thumb) })));
+  const pictures = await embedPictures(candidates.map(pictureOf));
 
   // Leave out unreadable images and near-identical copies.
   const usable: { image: SourceImage; vector: Float32Array; aspect: number }[] = [];
   candidates.forEach((image, i) => {
     const p = pictures[i];
-    if (p && !usable.some((u) => similarity(u.vector, p.vector) > 0.975)) usable.push({ image, ...p });
+    if (p && !usable.some((u) => similarity(u.vector, p.vector) > 0.975)) usable.push({ image, vector: p.vector, aspect: p.aspect });
   });
   if (usable.length < 6) {
     throw new FriendlyError("Not enough images between these two. Try plainer or broader words.");

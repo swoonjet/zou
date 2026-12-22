@@ -1,13 +1,13 @@
 import type { ImageSource } from "./source.ts";
 import type { SourceImage } from "../types.ts";
 import { mapLimit } from "../util.ts";
-import { arena } from "./arena.ts";
 
 // Docs: https://metmuseum.github.io/ (search moved to v1.1 in October 2026). No key needed.
 const BASE = "https://collectionapi.metmuseum.org/public/collection";
 type Obj = {
   objectID: number; title: string; artistDisplayName: string; objectDate: string;
-  primaryImage: string; primaryImageSmall: string; objectURL: string;
+  objectBeginDate: number; objectEndDate: number; culture: string; country: string; artistNationality: string;
+  tags: { term: string }[] | null; primaryImage: string; primaryImageSmall: string; objectURL: string;
 };
 
 /** The Met turns away bursts of requests, so wait a moment and ask again. */
@@ -18,6 +18,23 @@ async function ask(path: string): Promise<Response> {
     await new Promise((r) => setTimeout(r, attempt * 1200));
   }
 }
+
+/** Only trust a date when the Met is reasonably sure of it. */
+function yearOf(o: Obj) {
+  const [a, b] = [o.objectBeginDate, o.objectEndDate];
+  return o.objectDate && Number.isFinite(a) && Number.isFinite(b) && b - a <= 150 ? Math.round((a + b) / 2) : undefined;
+}
+// The Met says "Japan" for objects but "Japanese" for people. Settle on one form.
+const PEOPLE: Record<string, string> = {
+  Japan: "Japanese", China: "Chinese", India: "Indian", France: "French", Italy: "Italian", Germany: "German", Spain: "Spanish",
+  Egypt: "Egyptian", Greece: "Greek", Iran: "Iranian", Turkey: "Turkish", Korea: "Korean", Mexico: "Mexican", Peru: "Peruvian",
+  England: "British", Britain: "British", "Great Britain": "British", "United Kingdom": "British", Netherlands: "Dutch", "The Netherlands": "Dutch",
+  Switzerland: "Swiss", Austria: "Austrian", Russia: "Russian", Belgium: "Belgian", Portugal: "Portuguese", Tibet: "Tibetan", Nepal: "Nepalese",
+  Thailand: "Thai", Vietnam: "Vietnamese", Indonesia: "Indonesian", Syria: "Syrian", Ghana: "Ghanaian", Nigeria: "Nigerian",
+  "United States": "American",
+};
+const plain = (s?: string) => s && (PEOPLE[s] ?? s);
+const placeOf = (o: Obj) => plain((o.culture || o.artistNationality || o.country || "").split(/[,;|(]/)[0].replace(/\b(probably|possibly)\b/gi, "").trim()) || undefined;
 
 async function getObject(id: number): Promise<SourceImage | undefined | "failed"> {
   try {
@@ -33,6 +50,9 @@ async function getObject(id: number): Promise<SourceImage | undefined | "failed"
       thumb: o.primaryImageSmall,
       large: o.primaryImageSmall,
       pageUrl: o.objectURL || `https://www.metmuseum.org/art/collection/search/${o.objectID}`,
+      year: yearOf(o),
+      place: placeOf(o),
+      tags: o.tags?.slice(0, 3).map((t) => t.term.toLowerCase()),
     };
   } catch {
     return "failed"; // one bad answer should not spoil the search
@@ -42,8 +62,7 @@ async function getObject(id: number): Promise<SourceImage | undefined | "failed"
 export const met: ImageSource = {
   id: "met",
   name: "The Met",
-  // Stands in until Are.na is connected. It becomes a full source with Current.
-  enabled: () => !arena.enabled(),
+  enabled: () => true,
   async search(query, limit) {
     const params = new URLSearchParams({ hasImages: "true", isPublicDomain: "true", q: query, limit: String(limit) });
     const res = await ask(`/v1.1/search?${params}`);
@@ -54,5 +73,10 @@ export const met: ImageSource = {
     // Mostly failures means trouble, not an empty shelf: say so, and don't cache it.
     if (found.filter((x) => x === "failed").length > found.length / 2) throw new Error("The Met refused most requests");
     return images;
+  },
+  idFromUrl: (url) => (/(^|\.)metmuseum\.org$/.test(url.hostname) ? url.pathname.match(/\/search\/(\d+)/)?.[1] : undefined),
+  async lookup(id) {
+    const o = await getObject(Number(id));
+    return o === "failed" ? undefined : o;
   },
 };

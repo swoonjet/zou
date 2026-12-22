@@ -1,7 +1,7 @@
 # Detour
 
 Three tools for creatives that share one image library and one tray.
-Built so far: **Collision**. Next: Current, then Constraint, then the tray.
+Built so far: **Collision** and **Current**. Next: Constraint, then the tray.
 
 ## Run it on your computer
 
@@ -21,7 +21,8 @@ The first collision is slow because the image matching model (roughly 150 MB) do
 
 ## Connect Are.na
 
-Without a key the app uses The Met's free collection.
+Without a key, searches use The Met's free collection only. Pasting a link to an Are.na image into
+Current works without a key, and so does following the channels it sits in.
 
 1. Upgrade to Premium at https://www.are.na/billing (Are.na only allows search for Premium accounts).
 2. Go to https://www.are.na/settings/personal-access-tokens and create a token with **read** access.
@@ -39,6 +40,15 @@ Never share `.env.local` or paste the token into a chat.
 | `lib/sources/` | One small file per image source. `source.ts` explains how to add one. |
 | `lib/embed.ts` | Compares words and pictures. |
 | `lib/place.ts`, `lib/layout.ts` | Decide where each image sits on the map. |
+| `lib/look.ts` | Measures an image's colours and shape. |
+| `lib/moves.ts` | Decides what counts as "same", and the labels on each step in Current. |
+| `lib/drift.ts` | Finds the next steps in Current. |
 | `components/` | What you see on screen. |
 
-`npm test` checks the map logic.
+## Cosmos
+
+Cosmos has no official API, and its terms forbid scrapers, so the app never fetches from it.
+You can add images you saved yourself: on Current's first screen, paste the Cosmos link as the
+source, then choose the images. They're credited to Cosmos and link back.
+
+`npm test` checks the map and trail logic.
