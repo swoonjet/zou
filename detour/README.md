@@ -1,7 +1,7 @@
 # Detour
 
 Three tools for creatives that share one image library and one tray.
-Built so far: **Collision** and **Current**. Next: Constraint, then the tray.
+Built so far: **Collision**, **Current** and **Constraint**. Next: the shared tray.
 
 ## Run it on your computer
 
@@ -43,7 +43,19 @@ Never share `.env.local` or paste the token into a chat.
 | `lib/look.ts` | Measures an image's colours and shape. |
 | `lib/moves.ts` | Decides what counts as "same", and the labels on each step in Current. |
 | `lib/drift.ts` | Finds the next steps in Current. |
+| `lib/cards.ts` | The instructions Claude gets for writing cards, and the ready-made set. |
 | `components/` | What you see on screen. |
+
+## Connect Claude (for Constraint)
+
+Without a key, Constraint deals from a small set of ready-made cards that aren't tuned to your brief.
+
+1. Sign in at https://platform.claude.com. This is separate from a claude.ai subscription.
+2. Add a little credit under Billing.
+3. Go to https://platform.claude.com/settings/keys and create a key.
+4. Paste it straight after `ANTHROPIC_API_KEY=` in `.env.local`, then stop and restart the app.
+
+Your brief is sent to Claude to write the cards. The app itself keeps it only in your browser.
 
 ## Cosmos
 
@@ -51,4 +63,4 @@ Cosmos has no official API, and its terms forbid scrapers, so the app never fetc
 You can add images you saved yourself: on Current's first screen, paste the Cosmos link as the
 source, then choose the images. They're credited to Cosmos and link back.
 
-`npm test` checks the map and trail logic.
+`npm test` checks the map, trail and card logic.

@@ -1,5 +1,6 @@
 /* A neutral grey wall, like a lightbox, so colours in the images read true. */
-:root { --wall: #d9dcdb; --ink: #141615; --soft: #4f5553; --rule: #a9aeac; --edge: clamp(16px, 2.4vw, 36px); }
+:root { --wall: #d9dcdb; --ink: #141615; --soft: #4f5553; --rule: #a9aeac; --edge: clamp(16px, 2.4vw, 36px); --pins: 0px; }
+body:has(.pins) { --pins: 44px; }
 * { box-sizing: border-box; margin: 0; }
 html, body { height: 100%; }
 body {
@@ -21,7 +22,7 @@ input::placeholder { color: var(--ink); opacity: .24; }
 .ingredient.over { outline: 2px dashed var(--ink); outline-offset: 6px; }
 
 /* Start */
-.start { min-height: 100dvh; padding: var(--edge); display: flex; flex-direction: column; }
+.start { min-height: calc(100dvh - var(--pins)); padding: var(--edge); display: flex; flex-direction: column; }
 .start h1 { font-size: 15px; font-weight: 600; }
 .start form { margin: auto 0; display: grid; }
 .start .ingredient { display: flex; align-items: baseline; gap: 24px; border-bottom: 1px solid var(--rule); }
@@ -36,7 +37,7 @@ input::placeholder { color: var(--ink); opacity: .24; }
 .start .go p { color: var(--soft); }
 
 /* Map */
-.collision { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: clip; }
+.collision { height: calc(100dvh - var(--pins)); display: grid; grid-template-rows: auto minmax(0, 1fr) auto; overflow: clip; }
 .ends { display: grid; grid-template-columns: 1fr minmax(0, auto) 1fr; gap: 28px; align-items: start; padding: 18px var(--edge) 14px; }
 .ends .ingredient { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
 .ends .ingredient input[type=text] { font-size: 23px; font-weight: 700; letter-spacing: -.02em; line-height: 1.25; text-overflow: ellipsis; }
@@ -135,7 +136,7 @@ nav a[aria-current] { color: var(--ink); font-weight: 600; }
 .shelf button { font-weight: 600; white-space: nowrap; }
 
 /* Current: the trail */
-.current { height: 100dvh; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1.05fr) minmax(0, 1fr); column-gap: clamp(24px, 3.4vw, 56px); overflow: clip; }
+.current { height: calc(100dvh - var(--pins)); display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1.05fr) minmax(0, 1fr); column-gap: clamp(24px, 3.4vw, 56px); overflow: clip; }
 .current footer { grid-column: 1 / -1; padding-top: 14px; }
 .here { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 10px; padding: 24px 0 0 var(--edge); min-height: 0; }
 .frame { display: flex; align-items: flex-end; container-type: size; min-width: 0; min-height: 0; }
@@ -181,3 +182,36 @@ nav a[aria-current] { color: var(--ink); font-weight: 600; }
   .trail { max-height: 118px; }
 }
 @media (prefers-reduced-motion: reduce) { .way { animation: none; } }
+
+/* Pinned limits, visible in every tool */
+.pins { height: var(--pins); background: var(--ink); color: var(--wall); display: flex; align-items: center; gap: 30px; padding: 0 var(--edge); overflow-x: auto; scrollbar-width: none; list-style: none; }
+.pins li { display: flex; align-items: center; gap: 10px; white-space: nowrap; font-weight: 600; }
+.pins button { color: #a9aeac; min-height: 32px; }
+.pins button:hover { color: var(--wall); text-decoration: underline; text-underline-offset: 3px; }
+.pins :focus-visible { outline-color: var(--wall); }
+
+/* Constraint */
+.constraint { min-height: calc(100dvh - var(--pins)); display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 26px; padding: var(--edge); }
+.constraint form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 32px; align-items: end; border-bottom: 1px solid var(--rule); padding-bottom: 16px; }
+.constraint form:focus-within { border-color: var(--ink); }
+.constraint textarea { font: inherit; color: inherit; background: none; border: 0; padding: 0; width: 100%; resize: none; outline: 0; font-size: 21px; line-height: 1.4; field-sizing: content; min-height: 3lh; max-height: 9lh; }
+.constraint.empty textarea { font-size: clamp(24px, 3.4vw, 46px); line-height: 1.2; font-weight: 700; letter-spacing: -.025em; min-height: 5lh; }
+.constraint textarea::placeholder { color: var(--ink); opacity: .3; }
+.constraint .hint { grid-column: 1 / -1; color: var(--soft); min-height: 1.45em; }
+.hand { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(12px, 1.6vw, 24px); perspective: 1600px; list-style: none; padding: 0; max-height: 620px; }
+.card { background: #f7f9f8; display: flex; flex-direction: column; justify-content: space-between; gap: 28px; padding: clamp(18px, 2vw, 30px); min-height: 300px; animation: deal .55s both cubic-bezier(.2, .8, .2, 1); transition: background .25s, color .25s; }
+.card p { font-size: clamp(25px, 2.9vw, 46px); font-weight: 700; letter-spacing: -.03em; line-height: 1.08; overflow-wrap: break-word; text-wrap: balance; }
+.card.locked { background: var(--ink); color: var(--wall); }
+.card div { display: flex; gap: 22px; }
+.card button { font-weight: 600; min-height: 32px; }
+.card button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.card.locked :focus-visible { outline-color: var(--wall); }
+.dealing .card:not(.locked) { opacity: .35; transition: opacity .3s; }
+@keyframes deal { from { opacity: 0; transform: translateY(60px) rotateX(-24deg); } }
+@media (max-width: 700px) {
+  .constraint form { grid-template-columns: 1fr; justify-items: start; }
+  .hand { grid-template-columns: 1fr; max-height: none; }
+  .card { min-height: 170px; }
+  .card p { font-size: 26px; }
+}
+@media (prefers-reduced-motion: reduce) { .card { animation: none; } }
